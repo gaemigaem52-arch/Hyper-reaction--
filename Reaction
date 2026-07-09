@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>하이퍼 리액션 랩 - 프로페셔널</title>
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --card-bg: #1e293b;
+            --primary: #38bdf8;
+            --accent: #f59e0b;
+            --danger: #ef4444;
+            --success: #10b981;
+            --text-main: #f8fafc;
+            --text-muted: #64748b;
+        }
+        * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body {
+            background-color: var(--bg-color); color: var(--text-main);
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            min-height: 100vh; user-select: none;
+        }
+        .container { width: 100%; max-width: 600px; }
+        
+        /* 메인 통계 대시보드 */
+        .dashboard {
+            background: #111827; border: 1px solid #334155; border-radius: 16px;
+            padding: 20px; display: grid; grid-template-columns: repeat(3, 1fr);
+            gap: 12px; margin-bottom: 16px; text-align: center;
+            box-shadow: 0 4px 30px rgba(0,0,0,0.2);
+        }
+        .stat-card { background: var(--card-bg); padding: 12px; border-radius: 10px; border: 1px solid #334155;}
+        .stat-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 4px;}
+        .stat-value { font-size: 1.3rem; font-weight: bold; color: var(--text-main); }
+        .stat-value span { color: var(--primary); }
+
+        /* 클릭 패널 */
+        .click-panel {
+            width: 100%; height: 380px; background: var(--card-bg);
+            border: 3px solid #334155; border-radius: 20px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer; transition: background-color 0.1s, border-color 0.2s, transform 0.1s;
+            position: relative; overflow: hidden; text-align: center; padding: 24px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+        }
+        .click-panel:active { transform: scale(0.99); }
+        
+        /* 상태별 클래스 컬러링 */
+        .click-panel.ready-state { background-color: var(--card-bg); }
+        .click-panel.waiting-state { background-color: var(--danger); border-color: #fca5a5; }
+        .click-panel.now-state { background-color: var(--success); border-color: #6ee7b7; }
+        
+        .title { font-size: 2.2rem; font-weight: 800; margin-bottom: 12px; pointer-events: none; letter-spacing: -0.5px;}
+        .desc { font-size: 1rem; color: var(--text-muted); pointer-events: none; max-width: 80%; line-height: 1.5;}
+        .waiting-state .desc, .now-state .desc { color: rgba(255,255,255,0.9); }
+
+        /* 진행률 바 인디케이터 */
+        .progress-container {
+            width: 100%; background: #334155; height: 6px; border-radius: 3px; margin-top: 16px; overflow: hidden;
+        }
+        .progress-bar { width: 0%; height: 100%; background: var(--primary); transition: width 0.3s; }
+
+        /* 최근 기록 히스토리 로그 트랙 */
+        .history-section { margin-top: 20px; }
+        .history-title { font-size: 0.85rem; color: var(--text-muted); font-weight: bold; margin-bottom: 8px; }
+        .history-track { display: flex; gap: 8px; flex-wrap: wrap; min-height: 34px;}
+        .chip {
+            background: #1e293b; border: 1px solid #334155; padding: 6px 12px;
+            border-radius: 20px; font-size: 0.85rem; font-weight: 600; color: var(--primary);
+            animation: fadeIn 0.3s ease;
+        }
+        .chip.fail { color: var(--danger); border-color: rgba(239, 68, 68, 0.3); }
+
+        @keyframes fadeIn { from {opacity: 0; transform: translateY(5px);} to {opacity:1; transform: translateY(0);} }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="dashboard">
+            <div class="stat-card">
+                <div class="stat-label">BEST RECORD</div>
+                <div class="stat-value" id="bestVal">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">5회 평균 (AVG)</div>
+                <div class="stat-value" id="avgVal"><span>-</span></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">현재 등급 (RANK)</div>
+                <div class="stat-value" id="rankVal" style="color: var(--accent);">READY</div>
+            </div>
+        </div>
+
+        <div class="click-panel ready-state" id="triggerPanel">
+            <div class="title" id="mainTitle">훈련 시작하기</div>
+            <div class="desc" id="mainDesc">화면을 마우스로 누르거나 스페이스바를 치면 5회 세션 테스트가 작동합니다.</div>
+        </div>
+
+        <div class="progress-container">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+
+        <div class="history-section">
+            <div class="history-title">현재 세션 로그 (최대 5회 진행)</div>
+            <div class="history-track" id="historyTrack"></div>
+        </div>
+    </div>
+
+    <script>
+        const panel = document.getElementById('triggerPanel');
+        const mainTitle = document.getElementById('mainTitle');
+        const mainDesc = document.getElementById('mainDesc');
+        const bestVal = document.getElementById('bestVal');
+        const avgVal = document.getElementById('avgVal');
+        const rankVal = document.getElementById('rankVal');
+        const progressBar = document.getElementById('progressBar');
+        const historyTrack = document.getElementById('historyTrack');
+
+        let gameState = 'ready'; // ready, waiting, now, result
+        let startTime = 0;
+        let timeoutId = null;
+        
+        let sessionTimes = []; // 현재 5회차 세션 기록실
+        let globalBest = localStorage.getItem('hyperReactionBest') || null;
+        if(globalBest) bestVal.innerText = globalBest + " ms";
+
+        // 등급 산출 로직 매핑 함수
+        function computeRank(ms) {
+            if (ms < 150) return { name: 'GOD ⚡', color: '#ec4899' };
+            if (ms <= 200) return { name: 'PRO 🏅', color: '#38bdf8' };
+            if (ms <= 250) return { name: 'FAST 🏃', color: '#10b981' };
+            if (ms <= 350) return { name: 'NORMAL 🐢', color: '#f59e0b' };
+            return { name: 'SLOW 💤', color: '#64748b' };
+        }
+
+        // 전체 진행 세션 상태 새로고침 데이터 싱크 함수
+        function updateStats() {
+            if(sessionTimes.length > 0) {
+                const validTimes = sessionTimes.filter(t => t > 0);
+                if(validTimes.length > 0) {
+                    const sum = validTimes.reduce((acc, cur) => acc + cur, 0);
+                    const avg = Math.round(sum / validTimes.length);
+                    avgVal.innerHTML = `${avg} <span>ms</span>`;
+                    
+                    const rankInfo = computeRank(avg);
+                    rankVal.innerText = rankInfo.name;
+                    rankVal.style.color = rankInfo.color;
+                }
+            } else {
+                avgVal.innerHTML = `<span>-</span>`;
+                rankVal.innerText = 'READY';
+                rankVal.style.color = 'var(--accent)';
+            }
+            // 프로그레스 바 상태 동기화
+            progressBar.style.width = (sessionTimes.length * 20) + "%";
+        }
+
+        // 세션 로그에 칩 컴포넌트 동적 드롭
+        function addHistoryChip(text, isFail = false) {
+            const chip = document.createElement('div');
+            chip.className = `chip ${isFail ? 'fail' : ''}`;
+            chip.innerText = text;
+            historyTrack.appendChild(chip);
+        }
+
+        function triggerEngine() {
+            if (gameState === 'ready' || gameState === 'result') {
+                // 5회 주기가 전부 찼을 때 신규 리셋 처리
+                if (sessionTimes.length >= 5) {
+                    sessionTimes = [];
+                    historyTrack.innerHTML = '';
+                    updateStats();
+                }
+
+                gameState = 'waiting';
+                panel.className = 'click-panel waiting-state';
+                mainTitle.innerText = '집중하세요...';
+                mainDesc.innerText = '초록색이 되는 순간 가차없이 눌러야 합니다.';
+
+                const randomDelay = 1500 + Math.random() * 3000;
+                timeoutId = setTimeout(() => {
+                    gameState = 'now';
+                    panel.className = 'click-panel now-state';
+                    mainTitle.innerText = '지금!!! TRIGGER!!!';
+                    mainDesc.innerText = '클릭 또는 스페이스바!!';
+                    startTime = window.performance.now();
+                }, randomDelay);
+
+            } else if (gameState === 'waiting') {
+                // 부정 출발 패널티 처리
+                clearTimeout(timeoutId);
+                gameState = 'result';
+                panel.className = 'click-panel ready-state';
+                mainTitle.innerText = '부정 출발 감지! ❌';
+                mainDesc.innerText = '초록 불이 들어오기 전에 누르면 기회가 무효화됩니다. 다시 클릭.';
+                
+                sessionTimes.push(-1); // 실패 플래그 기록
+                addHistoryChip('부정출발', true);
+                updateStats();
+
+            } else if (gameState === 'now') {
+                // 정상 클릭 반응 시간 계산 추출
+                const endTime = window.performance.now();
+                const diff = Math.round(endTime - startTime);
+
+                gameState = 'result';
+                panel.className = 'click-panel ready-state';
+                
+                const rankData = computeRank(diff);
+                mainTitle.innerText = `${diff} ms`;
+                mainDesc.innerText = `등급: [${rankData.name}]. 화면을 누르면 다음 세션으로 진전합니다.`;
+
+                sessionTimes.push(diff);
+                addHistoryChip(`${diff} ms`, false);
+
+                // 역대 올타임 최고기록 교환 연산
+                if (globalBest === null || diff < globalBest) {
+                    globalBest = diff;
+                    localStorage.setItem('hyperReactionBest', globalBest);
+                    bestVal.innerText = globalBest + " ms";
+                }
+
+                // 5회 최종 도달 완성 축하 컴파일러
+                if(sessionTimes.length === 5) {
+                    const validTimes = sessionTimes.filter(t => t > 0);
+                    mainDesc.innerText = `총 5회 훈련 완료! 대시보드에서 최종 스펙 스코어를 확인하고 재도전해 보세요.`;
+                }
+
+                updateStats();
+            }
+        }
+
+        // 트리거 이벤터 연동
+        panel.addEventListener('mousedown', (e) => { if(e.button === 0) triggerEngine(); });
+        window.addEventListener('keydown', (e) => { if(e.code === 'Space') { e.preventDefault(); triggerEngine(); } });
+    </script>
+</body>
+</html>
